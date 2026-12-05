@@ -160,3 +160,12 @@ Known shortcuts taken for the laptop setup, to fix in a later phase:
    Real Azure Container Registry requires Entra ID / token auth and supports RBAC.
 4. **Argo UI has no login** (`authModes: [server]`, plain HTTP). Use `client`/SSO auth and TLS
    in anything shared.
+5. **OT→DMZ-only is enforced by convention, not by a firewall.** The operations node is attached
+   to `zone-ot-dmz` (to pull images), and k3s listens on all interfaces, so a container on
+   `zone-ot-dmz` (e.g. a compromised relay) can reach the OT k3s API (6443) and kubelet (10250)
+   on the node's DMZ IP. Auth still applies, but the connection itself should be impossible.
+   Fix: nftables/iptables rules (DOCKER-USER chain) allowing only OT-initiated connections
+   into the DMZ, and/or bind k3s API/kubelet to the OT IP only. The smoke test reports this as
+   `KNOWN GAP`.
+6. **The hub mirror relays any Docker Hub image.** Real plants use an allowlist, or push-based
+   replication of approved, signed images into the DMZ registry (no open pull-through to the internet).
