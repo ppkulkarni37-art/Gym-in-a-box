@@ -134,3 +134,15 @@ Credentials are in your local `.env` (never committed).
 
 Target: whole stack ≈ 2 GB RAM. Every container has a memory limit.
 Use `make up-cloud` / `make up-ot` to run only half the stack when RAM is tight.
+
+## Later improvements
+
+Known shortcuts taken for the laptop setup, to fix in a later phase:
+
+1. **Least privilege for MLflow → MinIO.** MLflow currently uses the MinIO root user.
+   Create a dedicated MinIO user whose policy only allows the `mlflow-artifacts` bucket.
+2. **Postgres password on the command line.** It is part of MLflow's `--backend-store-uri`,
+   so it is visible in `docker inspect` / `ps`. Move it into an environment variable
+   (e.g. `MLFLOW_BACKEND_STORE_URI`) or a secret file.
+3. **The local registry has no authentication.** Anyone who can reach it can push/pull.
+   Real Azure Container Registry requires Entra ID / token auth and supports RBAC.
