@@ -1,0 +1,54 @@
+[project]
+name = "gym-in-a-box"
+version = "0.0.0"
+description = "Laptop-scale replica of a robot-learning MLOps pipeline (Purdue-zoned)."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"   # LeRobot 0.7 needs >=3.12
+dependencies = []                   # everything lives in the groups below
+
+# Dependency groups = labelled boxes. `uv sync` installs all default groups;
+# a container can install just one, e.g. `uv sync --only-group core`.
+[dependency-groups]
+core = [
+    "pydantic>=2.14,<3",
+    "fastapi>=0.165,<1",
+    "uvicorn>=0.55,<1",
+    "boto3>=1.44,<2",
+    "minio>=7.2,<8",
+    "mlflow>=3.18,<4",
+]
+sim = [
+    "mujoco>=3.3",
+    "lerobot[aloha]>=0.7,<0.8",
+    "rerun-sdk>=0.45,<1",
+]
+training = [
+    "torch>=2.14,<2.16",
+    "torchvision>=0.29,<0.30",
+]
+dev = [
+    "pytest>=9.2,<10",
+    "ruff>=0.17,<1",
+]
+
+[tool.uv]
+package = false   # this repo is an application, not a library to publish
+default-groups = ["core", "sim", "training", "dev"]
+
+# Get torch/torchvision from PyTorch's CUDA 13.2 build (matches driver CUDA 13.2).
+# `explicit = true` means only the packages listed in [tool.uv.sources] use it.
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu132" }
+torchvision = { index = "pytorch-cu132" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

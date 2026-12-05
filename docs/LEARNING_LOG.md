@@ -133,3 +133,53 @@ A step-by-step record of what we built, why, and how to inspect it yourself.
 - In Azure, secrets live in **Azure Key Vault**, not in files. `.env` is our laptop stand-in.
 - Same principle: code goes in git, secrets never do.
 - Folder split mirrors team/zone ownership: cloud platform team vs. OT/plant team.
+
+---
+
+## Step C — Python environment
+
+**What & why**
+- Sim, training and evaluation are Python. They need many libraries (LeRobot, MuJoCo, PyTorch…).
+- We install them into one isolated folder, `.venv`, so system Python is untouched.
+- `uv.lock` records the exact version + fingerprint of all 178 packages → identical setup anywhere.
+
+**Analogy**
+- `pyproject.toml` = shopping list ("LeRobot, any 0.7.x").
+- `uv.lock` = the receipt ("LeRobot 0.7.0, this exact file").
+- `uv sync` = stock the pantry (`.venv`) to match the receipt exactly.
+- *Dependency groups* = labelled boxes (`core`, `sim`, `training`, `dev`).
+  Later the small edge container can take only the `core` box, not all of PyTorch.
+
+**Key words**
+- *Virtual environment (venv)*: a private Python install for one project.
+- *Transitive dependency*: a library your library needs (you never asked for it directly).
+- *CUDA*: NVIDIA's toolkit that lets programs run maths on the GPU.
+- *Index*: a package "shop". PyPI is the default; PyTorch has its own shop for CUDA builds.
+
+**Choices made**
+- Python **3.12** — LeRobot 0.7.0 requires ≥3.12. uv used the system's 3.12.13.
+- Sim extra **aloha** (`gym-aloha`, MuJoCo-based). `pusht` is 2D, not MuJoCo.
+- PyTorch **2.15.0+cu132** from PyTorch's own index — matches the driver's CUDA 13.2.
+- MuJoCo ended up **3.8.1**, not newest 4.1.0: `dm-control` (used by the aloha sim) pins it.
+  The resolver picks versions that work *together*, not just the newest.
+
+**Commands explained**
+- `uv python pin 3.12` → writes `.python-version` so this folder always uses 3.12.
+- `uv lock` → solve the puzzle of compatible versions; write `uv.lock`. No install yet.
+- `uv sync` → install exactly what `uv.lock` says into `.venv` (took ~5 min, 7.2 GB).
+- `uv run python …` → run Python *inside* `.venv` without "activating" anything.
+- `MUJOCO_GL=egl` → tell MuJoCo to draw images on the GPU without a window (headless).
+
+**What happened / how to tell it worked**
+- `CUDA available: True`, GPU `GTX 1650 Ti`, capability `sm_75`.
+- `sm_75` appears in torch's arch list → this PyTorch build has code for your GPU generation.
+- A 64×64 matrix multiply ran on the GPU.
+
+**Commands to try yourself**
+- `uv tree --depth 1` → which packages each group pulled in.
+- `uv run python -c "import torch; print(torch.cuda.is_available())"` → should print `True`.
+
+**Real-world mapping**
+- In the cloud training cluster, the training container image is built from this same `uv.lock`.
+  Same versions on the laptop, in CI and in Azure → "works on my machine" problems disappear.
+- On real hardware, CUDA versions must match the GPU nodes' drivers (here: cu132 ↔ driver 595).
