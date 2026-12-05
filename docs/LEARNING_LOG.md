@@ -431,3 +431,68 @@ A step-by-step record of what we built, why, and how to inspect it yourself.
 - `operations` ≈ an on-prem Kubernetes at Purdue Level 3 (e.g. k3s/RKE2 on plant servers),
   administered from a jump host, with **no internet**, pulling images only from the DMZ.
 - Setting node IP/interface explicitly is common on real air-gapped plant clusters too.
+
+---
+
+## Step E — Smoke tests (`make smoke-test`)
+
+**What & why**
+- A *smoke test* = "switch it on and check nothing catches fire". Not deep testing — just proof
+  that every component starts and does its most basic job.
+- One test file per component in `tests/smoke/`, run by **pytest**. `tests/smoke/run.py`
+  collects the results and prints a pass/fail table.
+- Analogy: the pre-flight checklist a pilot walks through before every take-off.
+
+**Key words**
+- *pytest*: Python's standard test runner. A function named `test_…` that doesn't raise = pass.
+- *Fixture*: shared setup a test asks for by name (e.g. `env` loads `.env`).
+- *xfail* ("expected failure"): a test we *know* fails today. Shown as **KNOWN GAP**, doesn't fail the run.
+- *Digest* (`sha256:…`): the fingerprint of an exact image. Tags can move; digests can't.
+- *EGL*: a way to draw 3D images on the GPU without a window (headless).
+- *Transparency log (Rekor)*: a public, append-only list of signatures, so anyone can audit them.
+
+**What each test proves**
+
+| Component | Proof |
+|---|---|
+| minio | buckets exist; 256 KiB up/down, bytes identical |
+| mlflow | param + metric in Postgres; artifact physically in MinIO; model registered, `@champion`, loads and predicts |
+| argo | hello-world workflow `Succeeded` on the training cluster |
+| sim | LeRobot ALOHA (MuJoCo) env, 100 steps headless, real frame saved |
+| torch | runs on `cuda` (GTX 1650 Ti) |
+| cosign | sign + verify offline; tampered file rejected |
+| edge | image travels cloud registry → DMZ relay → OT pod (the real supply chain) |
+| zone isolation | 9 allowed/blocked checks + topology rule; 1 KNOWN GAP |
+
+**What happened (problems → fixes)**
+1. **I accidentally published to the public Rekor log.** While trying cosign v3, `sign-blob --yes`
+   uploaded one entry (hash of a scratch "hello" file + a throwaway public key; no personal data).
+   cosign v3 uploads by default, and `--yes` auto-accepted. Rekor is append-only → can't be deleted.
+   Fix: cosign now runs in a container with `--network none` + an empty signing config, and the
+   test asserts the bundle has **0** log entries. Lesson: test unfamiliar tools *offline first*.
+2. A safety check blocked a command mixing `sh -c` and `docker rm`. Rewrote it: test containers
+   use `--rm` and are cleaned up with `docker stop`.
+3. Docker couldn't see the scratchpad folder (sandboxed) → used git-ignored `.secrets/` instead.
+4. ALOHA's action space is unbounded (−∞…+∞) → random actions would explode the sim.
+   Used small random joint targets (±0.3).
+5. Argo test: `argo submit --wait -o json` prints the workflow *as submitted* (no `phase` yet).
+   Fixed by reading the final state with `argo get`.
+6. Reverse-direction check (DMZ → OT): the OT k3s API **is** reachable on the node's DMZ IP.
+   Reported as KNOWN GAP (README "Later improvements" #5), not fixed yet.
+
+**Result**
+- `make down && make up && make smoke-test` from scratch: **21 pass, 1 known gap**, ~2 min 50 s.
+- `make smoke-test` alone: ~30 s.
+
+**Commands to try yourself**
+- `make smoke-test` → the table. Yellow `KNOWN GAP` is expected.
+- `uv run pytest tests/smoke/test_05_torch.py -v` → run just one test file, verbosely.
+- Open `artifacts/smoke/aloha_frame.png` → the robot frame from the sim test.
+- `curl -s http://127.0.0.1:5002/v2/_catalog` → `gym/edge` appears: it passed through the DMZ.
+
+**Real-world mapping**
+- Smoke tests run after every deploy (CI/CD) in real platforms, before anyone trusts the system.
+- The edge test is the GYM model-delivery path in miniature: build in cloud → registry →
+  DMZ relay → OT cluster → runs on the cell. Next: only run it if its cosign signature verifies.
+- In production, cosign signs with keys in Azure Key Vault (`azurekms://…`), and whether to use a
+  public or private transparency log is a deliberate decision, not a default.

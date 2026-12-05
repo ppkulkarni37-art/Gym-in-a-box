@@ -74,6 +74,27 @@ make down         # stop (keeps data);  make clean  # stop + delete data
 
 Reproducibility check: `make down && make up && make smoke-test`.
 
+## Smoke tests
+
+`make smoke-test` runs `tests/smoke/` (pytest) and prints a pass/fail table.
+A `KNOWN GAP` (expected failure, documented below) does not fail the run.
+
+| Component | What is checked |
+|---|---|
+| minio | buckets exist; 256 KiB upload/download round-trip |
+| mlflow | run with param/metric/artifact; artifact lands in MinIO; model registered, alias `@champion`, loaded back and predicts |
+| argo | hello-world workflow on `k3d-training` reaches `Succeeded` |
+| sim | LeRobot `aloha` (MuJoCo) env, 100 random steps headless (EGL), frame saved to `artifacts/smoke/aloha_frame.png` |
+| torch | device (cuda/cpu) and a tiny forward pass |
+| cosign | sign + verify a dummy model file offline; tampered file is rejected |
+| edge | edge image built → pushed to cloud registry → run on the OT cluster, pulled via `dmz-mirror` |
+| zone isolation | OT→DMZ allowed; OT→MLflow/MinIO/registry/internet blocked; cloud→OT and DMZ→OT services blocked; nothing joins both `zone-cloud` and `zone-ot`; DMZ→OT k3s API on the node's DMZ leg = `KNOWN GAP` |
+
+**cosign runs offline on purpose.** cosign v3 records signatures in the *public* Rekor
+transparency log by default. The test runs cosign in a container with `--network none` and an
+empty signing config (`infra/cosign/offline-signing-config.json`), so nothing can be published.
+Keys live in `.secrets/cosign/` (git-ignored); the key password is `COSIGN_PASSWORD` in `.env`.
+
 ## Pinned versions
 
 | Tool | Version |
@@ -111,6 +132,7 @@ Container images (cloud zone, `infra/cloud/compose.yaml`):
 | Postgres | `postgres:18.7-alpine3.24` | 256 MB |
 | MLflow | `gym/mlflow:3.18.0` (built from `ghcr.io/mlflow/mlflow:v3.18.0` + psycopg 3.3.9, boto3) | 640 MB |
 | Registry | `registry:3.1.3` | 128 MB |
+| Edge stub (`edge/Dockerfile`) | `python:3.12.13-slim-bookworm` | – |
 | k3d node `training` (+ Argo) | `rancher/k3s:v1.37.3-k3s1` | 1.5 GB |
 | k3d node `operations` | `rancher/k3s:v1.37.3-k3s1` | 1 GB |
 | DMZ relays ×2 (`infra/dmz/compose.yaml`) | `registry:3.1.3` in proxy mode | 128 MB each |

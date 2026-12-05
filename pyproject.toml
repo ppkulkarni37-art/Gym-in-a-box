@@ -48,6 +48,10 @@ torchvision = { index = "pytorch-cu132" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    # The smoke-test model is intentionally untyped.
+    "ignore:Add type hints to the `predict` method:UserWarning",
+]
 
 [tool.ruff]
 line-length = 100
