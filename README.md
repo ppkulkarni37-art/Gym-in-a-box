@@ -85,9 +85,22 @@ Reproducibility check: `make down && make up && make smoke-test`.
 | argo CLI | v4.1.7 |
 | cosign | v3.1.6 |
 | uv | 0.13.13 |
-| Python | 3.12 (managed by uv) |
+| Python | 3.12.13 (pinned via `.python-version`) |
 
-Container image and Python package versions are pinned in `infra/**` and `uv.lock`.
+Key Python packages (full list in `uv.lock`):
+
+| Package | Version |
+|---|---|
+| lerobot (`aloha` extra) / gym-aloha | 0.7.0 / 0.1.5 |
+| mujoco / dm-control | 3.8.1 / 1.0.41 |
+| torch / torchvision | 2.15.0+cu132 / 0.29.2+cu132 |
+| mlflow | 3.18.0 |
+| boto3 / minio | 1.44.19 / 7.2.20 |
+| rerun-sdk | 0.45.0 |
+| pydantic / fastapi / uvicorn | 2.14.4 / 0.165.2 / 0.55.0 |
+| pytest / ruff | 9.2.0 / 0.17.6 |
+
+Container image versions are pinned in `infra/**`.
 
 ## Ports and UIs
 
