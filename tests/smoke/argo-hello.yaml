@@ -1,0 +1,18 @@
+# Smallest possible Argo Workflow: one step that prints a message.
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: smoke-hello-
+spec:
+  entrypoint: hello
+  serviceAccountName: argo-workflow
+  ttlStrategy:
+    secondsAfterCompletion: 600   # auto-delete 10 min after it finishes
+  templates:
+    - name: hello
+      container:
+        image: busybox:1.37.0
+        command: [echo, "hello from the training cluster"]
+        resources:
+          requests: { cpu: 10m, memory: 16Mi }
+          limits:   { memory: 32Mi }

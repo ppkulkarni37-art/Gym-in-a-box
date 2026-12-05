@@ -1,0 +1,46 @@
+# k3d cluster "operations" — OT Level 3 (plant operations cluster).
+# Created by `scripts/k8s.sh up operations` (part of `make up`).
+#
+# Network: zone-ot (internal, no internet). The script then also connects the node to
+# zone-ot-dmz so it can pull images from the DMZ relays. It never joins zone-cloud.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: operations
+servers: 1
+agents: 0
+image: rancher/k3s:v1.37.3-k3s1
+network: zone-ot
+
+# All image pulls go through the DMZ relays (OT has no internet):
+#   docker.io/...        -> dmz-hub-mirror (Docker Hub relay)
+#   127.0.0.1:5001/...   -> dmz-mirror     (relay of the cloud registry; same names as in cloud)
+registries:
+  config: |
+    mirrors:
+      docker.io:
+        endpoint:
+          - http://dmz-hub-mirror:5000
+      "127.0.0.1:5001":
+        endpoint:
+          - http://dmz-mirror:5000
+
+# zone-ot has no default route, so k3s can't auto-detect its IP.
+# scripts/k8s.sh bind-mounts k3d-entrypoint-nodeip.sh to /bin/k3d-entrypoint-nodeip.sh
+# (k3d's `files:` option drops the executable bit; a bind mount keeps it). k3d runs it
+# before k3s on every start; it writes node-ip = the node's zone-ot address.
+
+options:
+  k3d:
+    wait: true
+    timeout: "240s"
+    disableLoadbalancer: true    # no host port mappings possible on an internal network
+  k3s:
+    extraArgs:
+      - arg: --disable=traefik,servicelb,metrics-server
+        nodeFilters: [server:*]
+  kubeconfig:
+    updateDefaultKubeconfig: true
+    switchCurrentContext: false
+  runtime:
+    serversMemory: "1024m"

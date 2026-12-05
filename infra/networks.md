@@ -51,3 +51,12 @@ Managed by `scripts/networks.sh up|down|status` (`make networks`).
 | `dmz-hub-mirror` | Docker Hub `https://registry-1.docker.io` | `http://dmz-hub-mirror:5000` |
 
 Both run `registry` in proxy mode: pull-through cache, pushes rejected with `UNSUPPORTED`.
+
+## Kubernetes clusters on the zone networks
+
+- `k3d-training-server-0` (+ `k3d-training-serverlb`): `zone-cloud` only.
+- `k3d-operations-server-0`: created on `zone-ot`, then connected to `zone-ot-dmz` by
+  `scripts/k8s.sh`. It pulls **all** images through the DMZ relays
+  (`docker.io` → `dmz-hub-mirror`, `127.0.0.1:5001` → `dmz-mirror`).
+- Because `zone-ot` has no default route, k3s/flannel can't auto-detect the node IP;
+  `infra/k8s/operations/k3d-entrypoint-nodeip.sh` sets `node-ip` and `flannel-iface` at every start.

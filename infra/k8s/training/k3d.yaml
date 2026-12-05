@@ -1,0 +1,43 @@
+# k3d cluster "training" — cloud zone (stand-in for an AKS training cluster).
+# Created by `scripts/k8s.sh up training` (part of `make up`).
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: training
+servers: 1                       # one node is enough on a laptop
+agents: 0
+image: rancher/k3s:v1.37.3-k3s1  # matches kubectl v1.37.3
+network: zone-cloud              # cloud zone only
+
+kubeAPI:
+  hostIP: "127.0.0.1"            # kubectl from this laptop only
+  hostPort: "6550"
+
+ports:
+  - port: 127.0.0.1:2746:32746   # Argo UI: host 2746 -> NodePort 32746
+    nodeFilters: [server:0]
+
+# Let the cluster pull "127.0.0.1:5001/..." images (same names as on the laptop)
+# from the cloud registry container over zone-cloud.
+registries:
+  config: |
+    mirrors:
+      "127.0.0.1:5001":
+        endpoint:
+          - http://registry:5000
+
+options:
+  k3d:
+    wait: true
+    timeout: "180s"
+    disableLoadbalancer: false   # the small nginx "serverlb" container is needed for port mappings
+  k3s:
+    extraArgs:
+      # Add-ons we don't need: ingress (traefik), service LB, metrics-server.
+      - arg: --disable=traefik,servicelb,metrics-server
+        nodeFilters: [server:*]
+  kubeconfig:
+    updateDefaultKubeconfig: true   # add context "k3d-training" to ~/.kube/config
+    switchCurrentContext: false     # don't silently change your current context
+  runtime:
+    serversMemory: "1536m"          # hard memory cap for the node container

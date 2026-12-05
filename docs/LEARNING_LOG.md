@@ -368,3 +368,66 @@ A step-by-step record of what we built, why, and how to inspect it yourself.
 - Connections are initiated *from OT outward* to the DMZ; the DMZ never dials into OT.
 - Next hardening step in production: OT only accepts images whose **cosign signature**
   verifies — the relay moves bytes, the signature proves they are trustworthy.
+
+---
+
+## Step D4 — Two Kubernetes clusters (training + operations) and Argo
+
+**What & why**
+- `training` (cloud zone): Argo Workflows will run training pipelines here.
+- `operations` (OT Level 3): will run the controller and edge inference later.
+- Two separate clusters on separate zone networks → a problem in one can't spread to the other.
+
+**Analogies**
+- *Kubernetes* = a building manager: you hand it a wish list ("keep 1 copy of this app
+  running"), it makes it so and restarts what crashes.
+- *k3d* = model railway: real Kubernetes (k3s), but each "machine" is a Docker container.
+- *Helm* = app store for Kubernetes. *Argo Workflows* = a kitchen that follows recipe cards step by step.
+
+**Key words**
+- *Node* = a machine in the cluster (here: one container per cluster).
+- *Pod* = the smallest thing Kubernetes runs (usually one container).
+- *Namespace* = a folder inside a cluster (Argo lives in `argo`).
+- *kubeconfig / context* = your address book of clusters (`--context k3d-training`).
+- *NodePort* = a fixed port on the node that forwards to an app (Argo UI: 32746).
+- *Default route* = "where to send traffic for unknown destinations". Internal networks have none.
+- *flannel* = the part of k3s that builds the pod network between nodes.
+
+**Commands explained**
+- `k3d cluster create --config infra/k8s/training/k3d.yaml` → build a cluster from a config file.
+- `helm upgrade --install argo-workflows argo/argo-workflows --version 2.0.20 -n argo --create-namespace -f argo-values.yaml --wait`
+  → install (or update) the Argo chart, pinned version, my settings, wait until ready.
+- `argo submit tests/smoke/argo-hello.yaml --wait` → run a one-step workflow and wait for the result.
+- `kubectl config set-cluster k3d-operations --server=https://172.30.2.2:6443` → point kubectl at the OT node's IP.
+- `docker network connect zone-ot-dmz k3d-operations-server-0` → give the OT node its DMZ "foot".
+
+**What happened (problems → fixes)**
+1. `port-mapping … but loadbalancer is disabled` → k3d needs its small nginx LB for port maps. Kept it (13 MB).
+2. `failed to ensure tools node` → caused by `disableImageVolume`. Removed that option.
+3. OT node: *"Node address auto-detection requires default route"* → internal network, no default route.
+   Fix: tell k3s its IP (`node-ip`) explicitly.
+4. k3d's `files:` copied my startup script **without the executable bit** → node crash-looped.
+   Fix: bind-mount the script instead (mounts keep file permissions).
+5. Still crash-looping: *"flannel … unable to find default route"* → also set `flannel-iface`.
+   Lesson: read the logs (`docker logs`, `--no-rollback`) instead of guessing.
+6. `make status` missed containers: two `--filter label=` flags are AND-ed. Fixed with separate calls.
+
+**Result**
+- `make down` removes everything; `make up` rebuilds it all in **~2 min**.
+- training: Argo server + controller Running; hello-world workflow **Succeeded**.
+- operations: Ready at `172.30.2.2`; all its system images came **via the DMZ hub relay**
+  (catalog grew to `rancher/mirrored-pause`, `coredns`, `local-path-provisioner`, `klipper-helm`).
+- OT node → internet: blocked. OT node → MLflow: blocked.
+- RAM, all containers: **~2.1 GB** (training ~1.0 GB, operations ~0.6 GB, MLflow ~0.35 GB).
+
+**Commands to try yourself**
+- `make status` → zones, containers, clusters, URLs, memory on one page.
+- `kubectl --context k3d-operations get pods -A` → OT system pods, all Running.
+- `argo --context k3d-training -n argo list` → your workflows and their status.
+- Open http://127.0.0.1:2746 → Argo UI, find the `smoke-hello-…` workflow.
+
+**Real-world mapping**
+- `training` ≈ an AKS cluster (often with GPU node pools) running Argo/Kubeflow pipelines.
+- `operations` ≈ an on-prem Kubernetes at Purdue Level 3 (e.g. k3s/RKE2 on plant servers),
+  administered from a jump host, with **no internet**, pulling images only from the DMZ.
+- Setting node IP/interface explicitly is common on real air-gapped plant clusters too.

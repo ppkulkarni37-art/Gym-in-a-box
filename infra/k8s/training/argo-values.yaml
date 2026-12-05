@@ -1,0 +1,37 @@
+# Helm values for Argo Workflows on the "training" cluster.
+# Chart argo/argo-workflows 2.0.20 (app v4.1.7). Installed into namespace "argo"
+# by `scripts/k8s.sh up training`.
+
+crds:
+  install: true
+  keep: true            # keep Workflow definitions if the chart is uninstalled
+
+controller:
+  workflowNamespaces:
+    - argo              # workflows run in the same namespace as Argo itself
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits:   { memory: 256Mi }
+
+# Service account the workflow pods run as (with just enough RBAC to report status).
+workflow:
+  serviceAccount:
+    create: true
+    name: argo-workflow
+  rbac:
+    create: true
+
+executor:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits:   { memory: 128Mi }
+
+server:
+  serviceType: NodePort
+  serviceNodePort: 32746  # k3d maps 127.0.0.1:2746 on the laptop to this port
+  secure: false           # plain HTTP inside the laptop (no TLS)
+  authModes:
+    - server              # local dev: no login. See README "Later improvements".
+  resources:
+    requests: { cpu: 20m, memory: 48Mi }
+    limits:   { memory: 192Mi }

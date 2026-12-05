@@ -85,6 +85,8 @@ Reproducibility check: `make down && make up && make smoke-test`.
 | argo CLI | v4.1.7 |
 | cosign | v3.1.6 |
 | uv | 0.13.13 |
+| k3s (in k3d nodes) | v1.37.3+k3s1 |
+| Argo Workflows (Helm chart `argo/argo-workflows` 2.0.20) | v4.1.7 |
 | Python | 3.12.13 (pinned via `.python-version`) |
 
 Key Python packages (full list in `uv.lock`):
@@ -109,6 +111,8 @@ Container images (cloud zone, `infra/cloud/compose.yaml`):
 | Postgres | `postgres:18.7-alpine3.24` | 256 MB |
 | MLflow | `gym/mlflow:3.18.0` (built from `ghcr.io/mlflow/mlflow:v3.18.0` + psycopg 3.3.9, boto3) | 640 MB |
 | Registry | `registry:3.1.3` | 128 MB |
+| k3d node `training` (+ Argo) | `rancher/k3s:v1.37.3-k3s1` | 1.5 GB |
+| k3d node `operations` | `rancher/k3s:v1.37.3-k3s1` | 1 GB |
 | DMZ relays ×2 (`infra/dmz/compose.yaml`) | `registry:3.1.3` in proxy mode | 128 MB each |
 
 ¹ Upstream MinIO stopped publishing images in late 2025; `pgsty/minio` is a community-maintained
@@ -126,15 +130,21 @@ All ports bind to `127.0.0.1` (this laptop only).
 | Cloud registry | http://127.0.0.1:5001 | cloud |
 | DMZ mirror (relays cloud registry, pull-only) | http://127.0.0.1:5002 | DMZ |
 | DMZ hub mirror (relays Docker Hub, pull-only) | internal only: `http://dmz-hub-mirror:5000` | DMZ |
-| Argo UI | https://127.0.0.1:2746 | cloud (training cluster) |
+| Argo UI | http://127.0.0.1:2746 | cloud (training cluster) |
 | k8s API: training | https://127.0.0.1:6550 | cloud |
-| k8s API: operations | https://127.0.0.1:6551 | OT |
+| k8s API: operations | `https://<OT node IP>:6443` (e.g. 172.30.2.2), set in kubeconfig by `scripts/k8s.sh` ² | OT |
 
 Credentials are in your local `.env` (never committed).
 
+² `zone-ot` is an internal network, so ports published from it are not reachable. The laptop
+acts as admin jump host and reaches the OT API on the node's OT IP. kubectl contexts:
+`k3d-training`, `k3d-operations`.
+
 ## Resource budget (7 GB laptop)
 
-Target: whole stack ≈ 2 GB RAM. Every container has a memory limit.
+Measured with everything running: **≈ 2.1 GB** for all containers
+(training node + Argo ≈ 1.0 GB, operations node ≈ 0.6 GB, MLflow ≈ 0.35 GB, rest ≈ 0.15 GB).
+Every container has a memory limit.
 Use `make up-cloud` / `make up-ot` to run only half the stack when RAM is tight.
 
 ## Later improvements
@@ -148,3 +158,5 @@ Known shortcuts taken for the laptop setup, to fix in a later phase:
    (e.g. `MLFLOW_BACKEND_STORE_URI`) or a secret file.
 3. **The local registry has no authentication.** Anyone who can reach it can push/pull.
    Real Azure Container Registry requires Entra ID / token auth and supports RBAC.
+4. **Argo UI has no login** (`authModes: [server]`, plain HTTP). Use `client`/SSO auth and TLS
+   in anything shared.
