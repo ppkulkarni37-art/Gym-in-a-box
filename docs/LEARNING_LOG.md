@@ -88,3 +88,48 @@ A step-by-step record of what we built, why, and how to inspect it yourself.
 
 **Lesson**
 - Never "skip the checksum to make it work". Find out *why* it failed.
+
+---
+
+## Step B — Repo skeleton
+
+**What & why**
+- Create the empty "building": folders, README, Makefile, settings template.
+- One folder per zone and per job, so it is always clear what belongs to cloud, DMZ or OT.
+- Nothing runs yet. Services start in Step D.
+
+**Pieces (with analogies)**
+
+| Piece | What it is | Analogy |
+|---|---|---|
+| `Makefile` | Named shortcuts for long commands (`make up`, `make down`) | A remote with labelled buttons |
+| `.env.example` | Every setting, with blanks for secrets. Goes in git. | A blank form |
+| `.env` | Real local values and passwords. Git-ignored. | The filled-in form, kept in your drawer |
+| `scripts/gen-env.sh` | Fills the form with random passwords | A password generator that never forgets |
+| `README.md` | Architecture, ports, how to start | The map on the front door |
+
+**Key words**
+- *Port*: a numbered door on a computer. MLflow listens on door 5000, MinIO on 9000, etc.
+- *127.0.0.1 (localhost)*: "this computer only". Binding to it means your Wi-Fi neighbours can't connect.
+- *Git-ignored*: listed in `.gitignore`, so git pretends the file doesn't exist.
+
+**Commands explained**
+- `openssl rand -hex 16` → 16 random bytes shown as 32 hex characters. Used as a password.
+- `chmod 600 .env` → only your user may read/write the file (`6` = read+write for owner, `0` = nothing for others).
+- `make help` → lists every button, read from the `## comments` in the Makefile.
+
+**What happened**
+- `.env` was created with random passwords and permissions `-rw-------`.
+- `git status` did **not** list `.env` → the ignore rule works.
+- Small bug: `make help` printed "Makefile" instead of target names, and skipped `up-k8s`.
+  Cause: grep added the file name to each line, and the pattern didn't allow digits.
+  Fixed with `grep -h` (hide file names) and `[a-z0-9-]`.
+
+**Commands to try yourself**
+- `make help` → the list of buttons.
+- `git check-ignore -v .env` → shows *which* rule in `.gitignore` hides `.env`.
+
+**Real-world mapping**
+- In Azure, secrets live in **Azure Key Vault**, not in files. `.env` is our laptop stand-in.
+- Same principle: code goes in git, secrets never do.
+- Folder split mirrors team/zone ownership: cloud platform team vs. OT/plant team.

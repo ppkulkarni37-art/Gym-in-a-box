@@ -1,0 +1,112 @@
+# GYM-in-a-box
+
+A software-only, laptop-scale replica of a robot-learning MLOps pipeline
+(imitation learning / VLA policies), organised by **Purdue-model zones**.
+Real cloud services are replaced by small local stand-ins, but the *shape*
+(zones, network rules, data and model flows) is the same.
+
+> Status: **Phase 0** — environment and skeleton only. No application logic yet.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph CLOUD["Cloud zone (stand-in for Azure) — network: zone-cloud"]
+    MINIO[("MinIO<br/>(Azure Blob)")]
+    PG[("Postgres")]
+    MLF["MLflow<br/>tracking + registry"]
+    REG["Container registry<br/>(ACR)"]
+    TRAIN["k3d cluster: training<br/>Argo Workflows"]
+    MLF --> PG
+    MLF --> MINIO
+    TRAIN --> MLF
+    TRAIN --> REG
+  end
+
+  subgraph DMZ["OT DMZ — Purdue L3.5 — zone-cloud + zone-ot-dmz"]
+    MIRROR["Registry mirror<br/>(pull-only relay)"]
+  end
+
+  subgraph OT["OT — Purdue L3 to L0 — zone-ot-dmz + zone-ot"]
+    OPS["k3d cluster: operations<br/>(L3 controller)"]
+    EDGE["Edge inference<br/>(L2)"]
+    SIM["MuJoCo robot arm<br/>(L1/L0 sim)"]
+    OPS --> EDGE --> SIM
+  end
+
+  MIRROR -- "pulls" --> REG
+  OPS -- "pulls (outbound only)" --> MIRROR
+```
+
+**Golden rule:** OT only makes *outbound* connections to the DMZ.
+Nothing in the cloud zone may connect directly into OT, and no container joins
+both `zone-cloud` and `zone-ot`. See [infra/networks.md](infra/networks.md).
+
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `infra/cloud/` | Docker Compose: MinIO, Postgres, MLflow, registry |
+| `infra/dmz/` | Pull-only registry mirror (DMZ) |
+| `infra/k8s/training/` | k3d config + Argo Workflows Helm values (cloud) |
+| `infra/k8s/operations/` | k3d config for the OT operations cluster |
+| `sim/` | MuJoCo robot simulation |
+| `data/` | Episode recorder, quality checks, dataset versioning |
+| `training/` | Policy training |
+| `eval/` | Simulation evaluation gate |
+| `edge/` | Edge inference container |
+| `controller/` | OT controller service |
+| `portal/` | Web UI |
+| `tests/smoke/` | One smoke test per component |
+| `scripts/` | Install, env generation, cluster and network helpers |
+| `docs/LEARNING_LOG.md` | Step-by-step explanations of how this was built |
+
+## Quickstart
+
+```bash
+make tools        # install pinned CLI tools into ~/.local/bin (once)
+make env          # create .env with random local credentials (once)
+make up           # start everything
+make status       # what is running, URLs, RAM
+make smoke-test   # pass/fail table for every component
+make down         # stop (keeps data);  make clean  # stop + delete data
+```
+
+Reproducibility check: `make down && make up && make smoke-test`.
+
+## Pinned versions
+
+| Tool | Version |
+|---|---|
+| Docker Engine / Compose | 29.10.0 / v5.5.0 (pre-installed) |
+| kubectl | v1.37.3 |
+| k3d | v5.9.0 |
+| helm | v4.3.2 |
+| argo CLI | v4.1.7 |
+| cosign | v3.1.6 |
+| uv | 0.13.13 |
+| Python | 3.12 (managed by uv) |
+
+Container image and Python package versions are pinned in `infra/**` and `uv.lock`.
+
+## Ports and UIs
+
+All ports bind to `127.0.0.1` (this laptop only).
+
+| Service | URL | Zone |
+|---|---|---|
+| MinIO console | http://127.0.0.1:9001 | cloud |
+| MinIO S3 API | http://127.0.0.1:9000 | cloud |
+| MLflow UI | http://127.0.0.1:5000 | cloud |
+| Cloud registry | http://127.0.0.1:5001 | cloud |
+| DMZ mirror | http://127.0.0.1:5002 | DMZ |
+| Argo UI | https://127.0.0.1:2746 | cloud (training cluster) |
+| k8s API: training | https://127.0.0.1:6550 | cloud |
+| k8s API: operations | https://127.0.0.1:6551 | OT |
+
+Credentials are in your local `.env` (never committed).
+
+## Resource budget (7 GB laptop)
+
+Target: whole stack ≈ 2 GB RAM. Every container has a memory limit.
+Use `make up-cloud` / `make up-ot` to run only half the stack when RAM is tight.
