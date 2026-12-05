@@ -210,3 +210,50 @@ A step-by-step record of what we built, why, and how to inspect it yourself.
 **Real-world mapping**
 - In industry the remote is GitHub / Azure DevOps. Pushes trigger CI pipelines that build
   and test images — later in this project, Argo will play a similar role for training.
+
+---
+
+## Step D1 — Zone networks
+
+**What & why**
+- The key safety rule: *cloud must never connect directly into OT*.
+- On one laptop, Docker networks are our walls between zones.
+- Build the walls first, and **prove** they hold before putting anything behind them.
+
+**Analogy: a factory with three corridors**
+- `zone-cloud` = office corridor, has a street door (internet).
+- `zone-ot-dmz` = loading dock between office and factory. Goods are handed over here.
+- `zone-ot` = factory floor, **no street door**.
+- A container can stand in one or two corridors. The DMZ relay stands in office + loading dock.
+
+**Key words**
+- *Bridge network*: a virtual network switch inside the laptop. Same bridge → can talk.
+  Different bridges → Docker blocks it.
+- *`--internal`*: the network has no route to the outside (no internet).
+- *Subnet*: a corridor's address range (`172.30.2.x` = OT).
+- *DNS name*: on a Docker network, containers find each other by name (`http://t-dmz:8080`).
+
+**Commands explained**
+- `docker network create --driver bridge --subnet 172.30.2.0/24 --internal zone-ot`
+  → new virtual switch, fixed address range, no internet.
+- `docker network connect zone-ot-dmz t-ot` → give an existing container a second "foot" in another corridor.
+- `docker exec <container> wget -q -T 3 -O- <url>` → run `wget` inside the container;
+  `-q` quiet, `-T 3` give up after 3 s, `-O-` print to screen.
+
+**What happened — 7/7 checks PASS**
+- cloud → internet ✅, DMZ → cloud ✅, OT → DMZ ✅.
+- OT → cloud (by name *and* by IP) ❌ blocked, OT → internet ❌ blocked, cloud → OT ❌ blocked.
+- Surprise 1: a port *published* from an internal-only container is **not** reachable from the laptop.
+- Surprise 2: the laptop *can* reach it directly by IP (it has an address on every bridge).
+  → In D4, kubectl will reach the OT cluster via its OT IP. The laptop = admin jump host.
+
+**Commands to try yourself**
+- `scripts/networks.sh status` → three networks, `internal=true` for the two OT ones.
+- `docker network inspect zone-ot` → look at `"Internal": true` and the `Containers` section
+  (who is standing in this corridor).
+
+**Real-world mapping**
+- Docker networks ≈ Azure VNets/subnets on the cloud side, and VLANs + firewalls in the plant.
+- `zone-ot-dmz` ≈ Purdue Level 3.5: two firewalls with the DMZ between them.
+- `--internal` ≈ "OT has no internet": everything OT needs must come via the DMZ.
+- The admin jump host ≈ a hardened engineering workstation / bastion host used by OT admins.
