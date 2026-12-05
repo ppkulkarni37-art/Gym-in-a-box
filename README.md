@@ -109,6 +109,7 @@ Container images (cloud zone, `infra/cloud/compose.yaml`):
 | Postgres | `postgres:18.7-alpine3.24` | 256 MB |
 | MLflow | `gym/mlflow:3.18.0` (built from `ghcr.io/mlflow/mlflow:v3.18.0` + psycopg 3.3.9, boto3) | 640 MB |
 | Registry | `registry:3.1.3` | 128 MB |
+| DMZ relays ×2 (`infra/dmz/compose.yaml`) | `registry:3.1.3` in proxy mode | 128 MB each |
 
 ¹ Upstream MinIO stopped publishing images in late 2025; `pgsty/minio` is a community-maintained
 drop-in fork (same binary, env vars, console and `mc`).
@@ -123,7 +124,8 @@ All ports bind to `127.0.0.1` (this laptop only).
 | MinIO S3 API | http://127.0.0.1:9000 | cloud |
 | MLflow UI | http://127.0.0.1:5000 | cloud |
 | Cloud registry | http://127.0.0.1:5001 | cloud |
-| DMZ mirror | http://127.0.0.1:5002 | DMZ |
+| DMZ mirror (relays cloud registry, pull-only) | http://127.0.0.1:5002 | DMZ |
+| DMZ hub mirror (relays Docker Hub, pull-only) | internal only: `http://dmz-hub-mirror:5000` | DMZ |
 | Argo UI | https://127.0.0.1:2746 | cloud (training cluster) |
 | k8s API: training | https://127.0.0.1:6550 | cloud |
 | k8s API: operations | https://127.0.0.1:6551 | OT |

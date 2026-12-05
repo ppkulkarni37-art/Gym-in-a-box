@@ -1,0 +1,54 @@
+# OT DMZ (Purdue Level 3.5): pull-only registry relays between cloud and OT.
+# Start with `make up-dmz`.
+#
+# Both relays run the registry in *proxy mode* (pull-through cache):
+#   - they fetch an image from upstream on first request and cache it;
+#   - they reject every push, so nothing can flow from OT back into the cloud.
+# They join zone-cloud (to fetch) and zone-ot-dmz (to serve). Never zone-ot.
+
+name: gym-dmz
+
+networks:
+  zone-cloud:
+    external: true
+  zone-ot-dmz:
+    external: true
+
+volumes:
+  mirror-cache:
+  hub-mirror-cache:
+
+x-relay: &relay
+  image: registry:3.1.3
+  networks: [zone-cloud, zone-ot-dmz]
+  mem_limit: 128m
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:5000/v2/"]
+    interval: 5s
+    timeout: 5s
+    retries: 20
+
+services:
+
+  # Relay for OUR images (edge inference, controller, ...) from the cloud registry.
+  mirror:
+    <<: *relay
+    container_name: dmz-mirror          # stable DNS name for OT: http://dmz-mirror:5000
+    environment:
+      REGISTRY_PROXY_REMOTEURL: http://registry:5000   # cloud registry (zone-cloud)
+      REGISTRY_PROXY_TTL: 24h
+    volumes:
+      - mirror-cache:/var/lib/registry
+    ports:
+      - "127.0.0.1:${DMZ_MIRROR_PORT}:5000"   # laptop access for inspection only
+
+  # Relay for public base/system images (k3s pause, coredns, ...) from Docker Hub.
+  hub-mirror:
+    <<: *relay
+    container_name: dmz-hub-mirror      # http://dmz-hub-mirror:5000
+    environment:
+      REGISTRY_PROXY_REMOTEURL: https://registry-1.docker.io
+      REGISTRY_PROXY_TTL: 168h
+    volumes:
+      - hub-mirror-cache:/var/lib/registry

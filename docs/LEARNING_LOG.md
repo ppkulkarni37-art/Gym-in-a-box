@@ -320,3 +320,51 @@ A step-by-step record of what we built, why, and how to inspect it yourself.
   different endpoint/credentials (Azure Blob via an S3 gateway, or swapped to the Azure SDK).
 - MLflow + Postgres + Blob is a common self-hosted pattern on Azure (AKS + Azure DB + Blob).
 - Images in ACR are what OT eventually pulls — but only through the DMZ (next step).
+
+---
+
+## Step D3 — DMZ relays (Purdue Level 3.5)
+
+**What & why**
+- OT has no internet and can't reach the cloud — but it still needs software.
+- The DMZ is the only meeting point. Two **pull-only relays** live there:
+  - `dmz-mirror` → relays **our** images from the cloud registry.
+  - `dmz-hub-mirror` → relays public images from Docker Hub (OT cluster's system images).
+
+**Analogy: a pharmacy counter window**
+- OT asks at the window; the pharmacist fetches from the back store (cloud), hands it over,
+  and keeps a copy on the shelf for next time (cache).
+- You can only take things *out*. Nothing is handed *back* through the window.
+
+**Key words**
+- *Proxy mode / pull-through cache*: the registry fetches from an upstream on first request,
+  stores a copy, serves it. It refuses pushes by design.
+- *Manifest*: the "table of contents" of an image (which layers it has). Fetching it = start of a pull.
+- *TTL*: how long a cached copy is trusted before re-checking upstream (24 h / 168 h here).
+
+**Commands explained**
+- `REGISTRY_PROXY_REMOTEURL=http://registry:5000` → turns the registry into a relay for that upstream.
+- `docker tag busybox:1.37.0 127.0.0.1:5001/gym/demo:0.1` → give an image a new name that
+  points at our cloud registry. `docker push` then uploads it there.
+- `wget --header "Accept: …" http://dmz-mirror:5000/v2/gym/demo/manifests/0.1`
+  → ask the relay for the image's manifest, exactly what `docker pull` does first.
+- `curl -X POST …/blobs/uploads/` → the first request of a push. The relay answers `UNSUPPORTED`.
+
+**What happened — 5/5 PASS**
+- OT → `dmz-mirror` → our image `gym/demo:0.1` ✅
+- OT → `dmz-hub-mirror` → `library/busybox` from Docker Hub ✅
+- OT push through the relay ❌ (`UNSUPPORTED`)
+- OT → cloud registry directly ❌, OT → MLflow directly ❌
+- After the pull, `dmz-mirror`'s catalog shows `gym/demo` → it cached the copy.
+
+**Commands to try yourself**
+- `curl -s http://127.0.0.1:5002/v2/_catalog` → which images the DMZ has relayed so far.
+- `docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}' dmz-mirror`
+  → `zone-cloud zone-ot-dmz` (never `zone-ot`).
+
+**Real-world mapping**
+- Real Purdue 3.5 DMZs hold exactly this kind of relay: patch servers, AV update relays,
+  registry mirrors (e.g. Harbor replication, ACR connected registry).
+- Connections are initiated *from OT outward* to the DMZ; the DMZ never dials into OT.
+- Next hardening step in production: OT only accepts images whose **cosign signature**
+  verifies — the relay moves bytes, the signature proves they are trustworthy.

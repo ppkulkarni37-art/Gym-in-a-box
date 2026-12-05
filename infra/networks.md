@@ -16,7 +16,7 @@ containers that share at least one network with it.
 |---|:-:|:-:|:-:|
 | MinIO, Postgres, MLflow, cloud registry | ✅ | | |
 | k3d `training` cluster | ✅ | | |
-| DMZ registry mirror(s) | ✅ | ✅ | |
+| `dmz-mirror`, `dmz-hub-mirror` | ✅ | ✅ | |
 | k3d `operations` cluster | | ✅ | ✅ |
 | Edge inference, MuJoCo sim | | | ✅ |
 
@@ -42,3 +42,12 @@ Managed by `scripts/networks.sh up|down|status` (`make networks`).
   reachable from the host. So OT admin access (e.g. `kubectl` to the operations cluster) uses
   the container's OT IP directly, not a published port.
 - Treat the host as the "admin jump host". It is outside the zone model.
+
+## DMZ relays
+
+| Relay | Upstream | DNS name (from OT) |
+|---|---|---|
+| `dmz-mirror` | cloud registry `http://registry:5000` | `http://dmz-mirror:5000` |
+| `dmz-hub-mirror` | Docker Hub `https://registry-1.docker.io` | `http://dmz-hub-mirror:5000` |
+
+Both run `registry` in proxy mode: pull-through cache, pushes rejected with `UNSUPPORTED`.
