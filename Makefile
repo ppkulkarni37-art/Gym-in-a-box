@@ -20,7 +20,7 @@ tools: ## Install pinned CLI tools into ~/.local/bin (no sudo)
 	scripts/install-tools.sh
 
 env: .env ## Create .env with random local credentials (if missing)
-.env:
+.env: .env.example
 	scripts/gen-env.sh
 
 networks: env ## Create the zone networks (zone-cloud, zone-ot-dmz, zone-ot)
