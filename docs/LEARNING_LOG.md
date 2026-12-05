@@ -183,3 +183,30 @@ A step-by-step record of what we built, why, and how to inspect it yourself.
 - In the cloud training cluster, the training container image is built from this same `uv.lock`.
   Same versions on the laptop, in CI and in Azure → "works on my machine" problems disappear.
 - On real hardware, CUDA versions must match the GPU nodes' drivers (here: cu132 ↔ driver 595).
+
+---
+
+## Side step — Commit vs push (GitHub backup)
+
+**Analogy**
+- *Commit* = save a version on your own disk.
+- *Push* = upload those versions to a shared drive (GitHub).
+- *Remote* = the shared drive's address, nicknamed `origin`.
+
+**SSH key**
+- A pair: **private** half stays on the laptop (`~/.ssh/id_ed25519`), **public** half (`.pub`) goes to GitHub.
+- First push failed with `Permission denied (publickey)` → GitHub didn't know the public key yet.
+- After adding it in GitHub *Settings → SSH and GPG keys*, the push worked.
+
+**Commands explained**
+- `git remote add origin <url>` → store the address under the name `origin`.
+- `git push -u origin main` → upload branch `main`; `-u` remembers it, so later just `git push`.
+- `git ls-files` → lists files git tracks. We checked `.env` and cosign keys are *not* in it.
+
+**Commands to try yourself**
+- `git remote -v` → shows the GitHub address.
+- `git status -sb` → `## main...origin/main` with nothing after it = laptop and GitHub are in sync.
+
+**Real-world mapping**
+- In industry the remote is GitHub / Azure DevOps. Pushes trigger CI pipelines that build
+  and test images — later in this project, Argo will play a similar role for training.
