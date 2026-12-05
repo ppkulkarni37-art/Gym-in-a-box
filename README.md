@@ -100,7 +100,18 @@ Key Python packages (full list in `uv.lock`):
 | pydantic / fastapi / uvicorn | 2.14.4 / 0.165.2 / 0.55.0 |
 | pytest / ruff | 9.2.0 / 0.17.6 |
 
-Container image versions are pinned in `infra/**`.
+Container images (cloud zone, `infra/cloud/compose.yaml`):
+
+| Service | Image | Memory cap |
+|---|---|---|
+| MinIO | `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` ¹ | 384 MB |
+| MinIO client (bucket init) | `pgsty/mc:RELEASE.2026-11-12T00-00-00Z` | 64 MB |
+| Postgres | `postgres:18.7-alpine3.24` | 256 MB |
+| MLflow | `gym/mlflow:3.18.0` (built from `ghcr.io/mlflow/mlflow:v3.18.0` + psycopg 3.3.9, boto3) | 640 MB |
+| Registry | `registry:3.1.3` | 128 MB |
+
+¹ Upstream MinIO stopped publishing images in late 2025; `pgsty/minio` is a community-maintained
+drop-in fork (same binary, env vars, console and `mc`).
 
 ## Ports and UIs
 

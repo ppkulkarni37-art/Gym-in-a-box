@@ -1,0 +1,132 @@
+# Cloud zone (stand-in for Azure): object storage, MLflow + its database, container registry.
+# Start with `make up-cloud`. Values like ${MINIO_ROOT_USER} come from ../../.env.
+#
+# Memory caps (mem_limit) keep the whole stack inside a 7 GB laptop.
+
+name: gym-cloud
+
+networks:
+  zone-cloud:
+    external: true          # created by scripts/networks.sh, not by compose
+
+volumes:
+  minio-data:
+  postgres-data:
+  registry-data:
+
+services:
+
+  # ---------- Object storage (Azure Blob stand-in) ----------
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z   # community fork; upstream stopped publishing images
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio-data:/data
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT}:9000"      # S3 API
+      - "127.0.0.1:${MINIO_CONSOLE_PORT}:9001"  # web console
+    networks: [zone-cloud]
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # One-shot job: create the buckets, then exit.
+  minio-init:
+    image: pgsty/mc:RELEASE.2026-11-12T00-00-00Z
+    depends_on:
+      minio: { condition: service_healthy }
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null
+        for b in episodes-raw datasets mlflow-artifacts; do
+          mc mb --ignore-existing "local/$$b"
+        done
+        mc ls local
+    networks: [zone-cloud]
+    mem_limit: 64m
+    restart: "no"
+
+  # ---------- MLflow's database ----------
+  postgres:
+    image: postgres:18.7-alpine3.24
+    # Small buffers: this database only stores run metadata, not data.
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=40"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres-data:/var/lib/postgresql       # Postgres 18 layout: data lives in a versioned subfolder
+    networks: [zone-cloud]                      # no host port: only MLflow talks to it
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # ---------- MLflow tracking server + model registry ----------
+  mlflow:
+    build: ./mlflow
+    image: gym/mlflow:3.18.0
+    depends_on:
+      postgres:   { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+    environment:
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      # Background job workers are only for MLflow's GenAI features (not used here).
+      # Leaving them on spawns extra processes and exceeds the memory cap (OOM-killed).
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+    command:
+      - mlflow
+      - server
+      - --host=0.0.0.0
+      - --port=5000
+      - --workers=1
+      - --backend-store-uri=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      - --artifacts-destination=s3://mlflow-artifacts
+      - --serve-artifacts                       # clients upload/download artifacts *through* MLflow
+      - --allowed-hosts=localhost,localhost:${MLFLOW_PORT},127.0.0.1,127.0.0.1:${MLFLOW_PORT},mlflow,mlflow:5000
+    ports:
+      - "127.0.0.1:${MLFLOW_PORT}:5000"
+    networks: [zone-cloud]
+    mem_limit: 640m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # ---------- Container registry (Azure Container Registry stand-in) ----------
+  registry:
+    image: registry:3.1.3
+    environment:
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+    volumes:
+      - registry-data:/var/lib/registry
+    ports:
+      - "127.0.0.1:${REGISTRY_PORT}:5000"
+    networks: [zone-cloud]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:5000/v2/"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped

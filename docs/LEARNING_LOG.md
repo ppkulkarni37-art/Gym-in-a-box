@@ -257,3 +257,66 @@ A step-by-step record of what we built, why, and how to inspect it yourself.
 - `zone-ot-dmz` ≈ Purdue Level 3.5: two firewalls with the DMZ between them.
 - `--internal` ≈ "OT has no internet": everything OT needs must come via the DMZ.
 - The admin jump host ≈ a hardened engineering workstation / bastion host used by OT admins.
+
+---
+
+## Step D2 — Cloud services (MinIO, Postgres, MLflow, registry)
+
+**What & why**
+
+| Service | Job here | Analogy | Azure equivalent |
+|---|---|---|---|
+| MinIO | Stores files: episodes, datasets, model files | Warehouse with labelled shelves (buckets) | Azure Blob Storage |
+| Postgres | MLflow's records: runs, params, metrics, model versions | The warehouse logbook | Azure Database for PostgreSQL |
+| MLflow | Tracks training runs + model registry (`@champion`) | Lab notebook + trophy cabinet | Azure ML / managed MLflow |
+| Registry | Stores container images | Shipping depot for sealed software boxes | Azure Container Registry |
+
+**Tool: Docker Compose**
+- One YAML file (`infra/cloud/compose.yaml`) describes all services: image, settings,
+  network, memory cap, health check, start order.
+- Analogy: an orchestra score — one sheet tells every musician when to come in.
+
+**Key words**
+- *Image* = a packaged app (recipe + ingredients). *Container* = a running copy of it.
+- *Volume* = a storage folder that survives when the container is deleted (our data lives here).
+- *Health check* = a small test Docker runs every few seconds ("are you OK?").
+- *`depends_on: condition: service_healthy`* = "don't start me until that one is healthy".
+- *One-shot container* (`minio-init`) = runs a job (create buckets) and exits with code 0.
+- *OOM kill* = Out Of Memory: the kernel kills a container that goes over its memory cap.
+- *Proxied artifacts* (`--serve-artifacts`) = clients send files to MLflow, MLflow puts them
+  in MinIO. Clients never need MinIO passwords. Location shows as `mlflow-artifacts:/…`.
+
+**Commands explained**
+- `docker compose -p gym-cloud --env-file .env -f infra/cloud/compose.yaml up -d --wait`
+  - `-p` project name (prefix of container names), `--env-file` where `${VARS}` come from,
+    `-f` which file, `-d` run in background, `--wait` block until all are healthy.
+- `docker compose ... config --quiet` → check the file for mistakes without starting anything.
+- `docker stats --no-stream` → one snapshot of memory/CPU per container.
+
+**What happened (3 problems, all fixed)**
+1. **MinIO images are gone from Docker Hub.** Upstream MinIO stopped publishing images (Oct 2025).
+   → Used `pgsty/minio`, a community-maintained drop-in fork (same commands and console).
+2. **MLflow crashed: `No module named 'psycopg'`.** SQLAlchemy 2.1 now uses the newer
+   psycopg 3 driver for `postgresql://`. We had installed the old `psycopg2`. → Installed `psycopg[binary]`.
+3. **MLflow was OOM-killed 5×** (`oom=true`, 640 MB cap). MLflow 3.18 starts extra background
+   "job" workers for GenAI features. → Disabled with `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false`.
+   Now ~385 MB. Lesson: read *why* a container restarts (`docker inspect`) before raising limits.
+
+**Result**
+- 4 services healthy, 0 restarts. RAM: MLflow ~385 MB, MinIO ~126 MB, Postgres ~43 MB,
+  registry ~44 MB → **~600 MB** total.
+- Buckets `episodes-raw`, `datasets`, `mlflow-artifacts` exist.
+- Postgres has **no** host port (only MLflow may talk to it).
+
+**Commands to try yourself**
+- `docker ps --filter label=com.docker.compose.project=gym-cloud` → all `(healthy)`.
+- `docker stats --no-stream` → memory per container vs. its limit.
+- Open http://127.0.0.1:5000 (MLflow UI) and http://127.0.0.1:9001 (MinIO console;
+  user/password are `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` in your `.env`).
+- `docker inspect -f '{{.RestartCount}} {{.State.OOMKilled}}' gym-cloud-mlflow-1` → `0 false`.
+
+**Real-world mapping**
+- MinIO speaks the S3 API, so code written here works against real object storage with a
+  different endpoint/credentials (Azure Blob via an S3 gateway, or swapped to the Azure SDK).
+- MLflow + Postgres + Blob is a common self-hosted pattern on Azure (AKS + Azure DB + Blob).
+- Images in ACR are what OT eventually pulls — but only through the DMZ (next step).
